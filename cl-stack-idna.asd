@@ -1,7 +1,7 @@
 (defsystem "cl-stack-idna"
   :version "0.1.0"
   :description "Stack IDNA2008 / UTS #46 facade over unicode-protocol (does not replace Ultralisp cl-idna)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("unicode-protocol" "unicode-backend-cl-unicode")
 
