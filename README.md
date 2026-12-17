@@ -14,14 +14,15 @@ API mirrors `cl-idna` (`to-ascii` / `to-unicode` / `idna-map` + the same keyword
 
 ## UTS #46
 
-`to-ascii` / `to-unicode` follow UTS #46 (Unicode 13.0) the way ICU `nameToASCII` / `nameToUnicode` do:
+`to-ascii` / `to-unicode` follow UTS #46 (revision 33, the backend's Unicode 18.0 tables) the way ICU `nameToASCII` / `nameToUnicode` do:
 
-- mapping, NFC, A-labels (`xn--…`) decoded and checked again
+- mapping, NFC, A-labels (`xn--…`) decoded and checked again; an A-label that decodes to ASCII only is an error (`:p4`: `xn--paypal-` is not `paypal`)
+- `:use-std3-ascii-rules-p` (on by default): ASCII in a label must be a-z, 0-9 or `-` (`:u1`), checked on the NFC label
 - `:check-hyphens-p` (V2/V3), `:check-bidi-p` (RFC 5893), `:check-joiners-p` (RFC 5892 CONTEXTJ), all on by default
 - `:verify-dns-length-p` (labels 1–63, name 1–253; `to-ascii`, on by default)
 - `:check-contexto-p` (RFC 5892 CONTEXTO, ICU `CHECK_CONTEXTO`), off by default
 
-Errors signal `idna-error`; `idna-error-code` is the UTS #46 status code (`:v2`, `:b1`, `:c1`, `:a4-2`, `:contexto`, …).
+Errors signal `idna-error`; `idna-error-code` is the UTS #46 status code (`:p1`, `:u1`, `:p4`, `:v2`, `:b1`, `:c1`, `:a4-2`, `:contexto`, …).
 Restarts: `continue` (ignore this error and go on, like ICU's error flags) and `use-value`.
 
 ```lisp
@@ -30,8 +31,13 @@ Restarts: `continue` (ignore this error and go on, like ICU's error flags) and `
   (stack-idna:to-ascii "ab--cd.example"))   ; prints :V2 => "ab--cd.example"
 ```
 
-Conformance (tests/conformance.lisp): IdnaTestV2.txt 13.0.0 and ICU4J 67.1 (`tests/reference/generate.sh`).
-6212 of 6225 IdnaTestV2 toAsciiN rows agree, 6276 of 6289 ICU4J rows. The misses are ZWNJ rows that need Joining_Type, which unicode-protocol does not have yet: such a ZWNJ is rejected (C1).
+Needs unicode-backend-cl-unicode 0.4.0 or later (`idna-map` signals for disallowed code points).
+
+Conformance (tests/conformance.lisp): IdnaTestV2.txt 18.0.0 and ICU4J 79.1 (Unicode 18.0, `tests/reference/generate.sh`).
+ICU4J toAsciiN: 6456 of 6469 rows agree; IdnaTestV2 toUnicode: 6383 of 6396. Known differences:
+
+- ZWNJ rows that need Joining_Type, which unicode-protocol does not have yet: such a ZWNJ is rejected (C1). 13 rows.
+- A trailing root label (`example.com.`): IdnaTestV2 reports A4_2 in ToASCII; ICU accepts it, and so does `to-ascii`. 68 toAsciiN rows.
 
 ## License
 

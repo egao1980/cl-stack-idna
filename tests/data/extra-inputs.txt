@@ -62,3 +62,12 @@ l·l
 -ab.com
 a..b
 ab--cd.क‍ष
+exa/mple.com:80
+ex ample.com
+exam!ple.com
+not_a_valid_host_name
+b@c.org
+a@b@c.org
+b(c).org
+xn--paypal-.com
+xn--a-.com
