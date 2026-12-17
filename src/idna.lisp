@@ -3,10 +3,10 @@
 ;;; Compatible surface with egao1980/cl-idna, backed by unicode-protocol.
 ;;; Does NOT shadow or redefine the Ultralisp cl-idna system.
 
-;;; UTS #46 (Unicode 13.0) processing, validity criteria, ToASCII and ToUnicode,
+;;; UTS #46 (revision 33) processing, validity criteria, ToASCII and ToUnicode,
 ;;; built on unicode-protocol (mapping table, NFC, General_Category, Bidi_Class,
-;;; Canonical_Combining_Class, Script). References: IdnaTestV2.txt 13.0.0 and
-;;; ICU4J 67.1 (tests/conformance.lisp).
+;;; Canonical_Combining_Class, Script). References: IdnaTestV2.txt 18.0.0 and
+;;; ICU4J 79.1 (tests/conformance.lisp).
 
 (defconstant +hyphen+ #x2D)
 (defconstant +full-stop+ #x2E)
@@ -77,6 +77,13 @@ Restart CONTINUE ignores it and returns NIL."
 
 (defun %ascii-p (code-points)
   (every (lambda (cp) (< cp 128)) code-points))
+
+(defun %std3-ascii-p (code-point)
+  "UseSTD3ASCIIRules: ASCII must be a-z, 0-9 or hyphen; other code points pass."
+  (or (>= code-point 128)
+      (<= #x61 code-point #x7A)
+      (<= #x30 code-point #x39)
+      (= code-point +hyphen+)))
 
 (defun %check-joiners (label)
   "RFC 5892 appendix A.1 / A.2. Joining_Type is not in unicode-protocol yet, so a
@@ -152,12 +159,16 @@ ZWNJ passes only after a virama."
           (%fail :v3 cps "label begins or ends with a hyphen")))
       (when (member +full-stop+ cps)
         (%fail :v4 cps "label contains FULL STOP"))
+      (when std3
+        (let ((bad (find-if-not #'%std3-ascii-p cps)))
+          (when bad
+            (%fail :u1 cps "U+~4,'0X is not allowed by STD3 rules" bad))))
       (when (member (unicode-protocol:general-category (first cps)) '(:mn :mc :me))
         (%fail :v5 cps "label begins with a combining mark"))
       ;; Mapping already rejected disallowed code points of plain labels; decoded
       ;; A-labels are checked here, always with Nontransitional Processing.
       (when (eq (%label-kind label) :ace)
-        (let ((bad (find-if-not (lambda (cp) (equal (%map-code-point cp nil std3) (list cp)))
+        (let ((bad (find-if-not (lambda (cp) (equal (%map-code-point cp nil nil) (list cp)))
                                 cps)))
           (when bad
             (%fail :v6 cps "code point U+~4,'0X is not valid" bad))))
@@ -168,22 +179,28 @@ ZWNJ passes only after a virama."
 
 (defun %process (name &key transitional std3 check-hyphens check-bidi check-joiners
                         check-contexto)
-  "UTS #46 section 4 Processing of NAME: a list of %LABEL. Errors are signalled."
+  "UTS #46 section 4 Processing of NAME: a list of %LABEL. Errors are signalled.
+STD3 is checked on the NFC labels (UTS #46 revision 33, U1), not in the mapping.
+A surrogate becomes U+FFFD after its error, so NFC and look-ups can go on."
   (let* ((mapped (loop for cp in (%code-points name)
-                       for mapping = (%map-code-point cp transitional std3)
+                       for mapping = (%map-code-point cp transitional nil)
                        if (eq mapping :disallowed)
                          do (%fail :p1 nil "disallowed code point U+~4,'0X" cp)
-                         and collect cp
+                         and collect (if (<= #xD800 cp #xDFFF) #xFFFD cp)
                        else
                          append mapping))
          (labels (mapcar (lambda (text)
                            (if (%ace-p text)
                                (let ((decoded (and (%ascii-p text)
                                                    (punycode-decode (%string (nthcdr 4 text))))))
-                                 (if decoded
-                                     (%make-label text decoded :ace)
-                                     (progn (%fail :a3 text "invalid Punycode")
-                                       (%make-label text text :bad-ace))))
+                                 (cond ((null decoded)
+                                        (%fail :a3 text "invalid Punycode")
+                                        (%make-label text text :bad-ace))
+                                       ((%ascii-p decoded)
+                                        ;; UTS #46 rev 33 P4: xn--paypal- is not paypal
+                                        (%fail :p4 text "A-label decodes to ASCII only")
+                                        (%make-label text decoded :ace))
+                                       (t (%make-label text decoded :ace))))
                                (%make-label text text :plain)))
                          (%split-labels (%nfc mapped)))))
     (dolist (label labels)
