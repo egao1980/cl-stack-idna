@@ -7,23 +7,26 @@
   (asdf:system-relative-pathname "cl-stack-idna" (format nil "tests/data/~a" name)))
 
 (defun %unescape (string)
-  "Expand \\uXXXX and \\x{HEX} escapes (IdnaTestV2 and fixture syntax)."
-  (with-output-to-string (out)
-    (loop with i = 0
-          while (< i (length string))
-          do (cond ((and (< (+ i 2) (length string))
-                         (string= "\\x{" string :start2 i :end2 (+ i 3)))
-                    (let ((end (position #\} string :start i)))
-                      (write-char (code-char (parse-integer string :start (+ i 3) :end end :radix 16))
+  "Expand \\uXXXX and \\x{HEX} escapes (IdnaTestV2 and fixture syntax). NIL when
+the Lisp has no character for one of them (CCL: surrogates)."
+  (flet ((char-of (code)
+           (or (code-char code) (return-from %unescape nil))))
+    (with-output-to-string (out)
+      (loop with i = 0
+            while (< i (length string))
+            do (cond ((and (< (+ i 2) (length string))
+                           (string= "\\x{" string :start2 i :end2 (+ i 3)))
+                      (let ((end (position #\} string :start i)))
+                        (write-char (char-of (parse-integer string :start (+ i 3) :end end :radix 16))
+                                    out)
+                        (setf i (1+ end))))
+                     ((and (<= (+ i 6) (length string))
+                           (string= "\\u" string :start2 i :end2 (+ i 2)))
+                      (write-char (char-of (parse-integer string :start (+ i 2) :end (+ i 6) :radix 16))
                                   out)
-                      (setf i (1+ end))))
-                   ((and (<= (+ i 6) (length string))
-                         (string= "\\u" string :start2 i :end2 (+ i 2)))
-                    (write-char (code-char (parse-integer string :start (+ i 2) :end (+ i 6) :radix 16))
-                                out)
-                    (incf i 6))
-                   (t (write-char (char string i) out)
-                      (incf i))))))
+                      (incf i 6))
+                     (t (write-char (char string i) out)
+                        (incf i)))))))
 
 (defun %split (string char)
   (loop for start = 0 then (1+ pos)
@@ -67,34 +70,40 @@
       (%trim column)))
 
 (defun %idna-test-v2-cases ()
-  "Rows of (source to-unicode to-ascii-n to-ascii-t), each (:ok s) or (:error status)."
+  "Rows of (source to-unicode to-ascii-n to-ascii-t), each (:ok s) or (:error status).
+Lines the Lisp cannot hold (surrogates on CCL) are left out."
   (loop for line in (%data-lines "IdnaTestV2-18.0.0.txt")
         for body = (subseq line 0 (position #\# line))
         for cols = (mapcar (lambda (c) (%unescape (%trim c))) (%split body #\;))
-        collect (destructuring-bind (source uni uni-st an an-st at at-st &rest rest) cols
-                  (declare (ignore rest))
-                  (let* ((uni (if (string= uni "") source uni))
-                         (an (if (string= an "") uni an))
-                         (an-st (if (string= an-st "") uni-st an-st))
-                         (at (if (string= at "") an at))
-                         (at-st (if (string= at-st "") an-st at-st)))
-                    (flet ((want (value status)
-                             (if (%status status) (list :error status) (list :ok value))))
-                      (list source
-                            (want uni uni-st)
-                            (want an an-st)
-                            (want at at-st)))))))
+        unless (member nil cols)
+          collect (destructuring-bind (source uni uni-st an an-st at at-st &rest rest) cols
+                    (declare (ignore rest))
+                    (let* ((uni (if (string= uni "") source uni))
+                           (an (if (string= an "") uni an))
+                           (an-st (if (string= an-st "") uni-st an-st))
+                           (at (if (string= at "") an at))
+                           (at-st (if (string= at-st "") an-st at-st)))
+                      (flet ((want (value status)
+                               (if (%status status) (list :error status) (list :ok value))))
+                        (list source
+                              (want uni uni-st)
+                              (want an an-st)
+                              (want at at-st)))))))
 
 (defun %icu-cases ()
-  "Rows of (input to-ascii-n to-ascii-t to-unicode-n to-ascii-n+contexto)."
+  "Rows of (input to-ascii-n to-ascii-t to-unicode-n to-ascii-n+contexto).
+Rows the Lisp cannot hold (surrogates on CCL) are left out."
   (loop for line in (%data-lines "icu4j-79.1.tsv")
-        collect (destructuring-bind (input &rest results) (%split line #\Tab)
-                  (cons (%unescape input)
-                        (mapcar (lambda (r)
-                                  (if (string= "ok:" r :end2 (min 3 (length r)))
-                                      (list :ok (%unescape (subseq r 3)))
-                                      (list :error (subseq r 4))))
-                                results)))))
+        for row = (destructuring-bind (input &rest results) (%split line #\Tab)
+                    (cons (%unescape input)
+                          (mapcar (lambda (r)
+                                    (if (string= "ok:" r :end2 (min 3 (length r)))
+                                        (list :ok (%unescape (subseq r 3)))
+                                        (list :error (subseq r 4))))
+                                  results)))
+        unless (or (null (first row))
+                   (some (lambda (result) (member nil result)) (rest row)))
+          collect row))
 
 (defun %tally (rows)
   "ROWS of (input got expected): agreeing count, total and the misses."

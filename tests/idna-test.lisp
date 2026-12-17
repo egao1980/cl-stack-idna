@@ -77,9 +77,12 @@
   (ok (eq (%code-of (lambda () (to-ascii input))) :p4) input))
 
 (deftest lone-surrogate-is-an-idna-error
-  (let ((name (format nil "a~cz" (code-char #xD900))))
-    (ok (eq (%code-of (lambda () (to-ascii name))) :p1))
-    (ok (eq (%code-of (lambda () (to-unicode name))) :p1))))
+  (let ((surrogate (code-char #xD900)))
+    (if surrogate
+        (let ((name (format nil "a~cz" surrogate)))
+          (ok (eq (%code-of (lambda () (to-ascii name))) :p1))
+          (ok (eq (%code-of (lambda () (to-unicode name))) :p1)))
+        (skip "no surrogate characters in this Lisp"))))
 
 (deftest continue-restart-collects-errors
   (let ((codes '()))
