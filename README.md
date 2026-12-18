@@ -1,6 +1,6 @@
 # cl-stack-idna
 
-Stack-owned **IDNA2008 / UTS #46** facade (`stack-idna`) over [`unicode-protocol`](https://github.com/egao1980/unicode-protocol) + [`unicode-backend-cl-unicode`](https://github.com/egao1980/unicode-backend-cl-unicode).
+Stack-owned **IDNA2008 / UTS #46** facade (`stack-idna`) over [`unicode-protocol`](https://github.com/egao1980/unicode-protocol) and [`cl-stack-unicode`](https://github.com/egao1980/cl-stack-unicode), which loads the best Unicode backend for the Lisp (ICU where cl-stack-icu has natives).
 
 **Does not replace** Ultralisp [`egao1980/cl-idna`](https://github.com/egao1980/cl-idna) — that package stays for external/QL consumers. New stack code (quri, demos, …) should depend on **`cl-stack-idna`**.
 
@@ -14,7 +14,7 @@ API mirrors `cl-idna` (`to-ascii` / `to-unicode` / `idna-map` + the same keyword
 
 ## UTS #46
 
-`to-ascii` / `to-unicode` follow UTS #46 (revision 33, the backend's Unicode 18.0 tables) the way ICU `nameToASCII` / `nameToUnicode` do:
+`to-ascii` / `to-unicode` follow UTS #46 (revision 33, on the backend's Unicode tables: ICU 79 data with the ICU backend, Unicode 18.0 with cl-unicode) the way ICU `nameToASCII` / `nameToUnicode` do:
 
 - mapping, NFC, A-labels (`xn--…`) decoded and checked again; an A-label that decodes to ASCII only is an error (`:p4`: `xn--paypal-` is not `paypal`)
 - `:use-std3-ascii-rules-p` (on by default): ASCII in a label must be a-z, 0-9 or `-` (`:u1`), checked on the NFC label
@@ -31,7 +31,7 @@ Restarts: `continue` (ignore this error and go on, like ICU's error flags) and `
   (stack-idna:to-ascii "ab--cd.example"))   ; prints :V2 => "ab--cd.example"
 ```
 
-Needs unicode-backend-cl-unicode 0.4.0 or later (`idna-map` signals for disallowed code points).
+Needs unicode-protocol 0.2.0 and a backend whose `idna-map` signals for disallowed code points: unicode-backend-icu 0.2.0 or unicode-backend-cl-unicode 0.4.0 or later. **0.4.0** depends on `cl-stack-unicode` instead of the cl-unicode backend ([cl-stack#932](https://github.com/egao1980/cl-stack/issues/932)). The test vectors are unchanged: IdnaTestV2 18.0.0 and ICU4J 79.1 agree as before.
 
 Conformance (tests/conformance.lisp): IdnaTestV2.txt 18.0.0 and ICU4J 79.1 (Unicode 18.0, `tests/reference/generate.sh`).
 ICU4J toAsciiN: 6456 of 6469 rows agree; IdnaTestV2 toUnicode: 6383 of 6396. Known differences:

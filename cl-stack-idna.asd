@@ -1,9 +1,12 @@
 (defsystem "cl-stack-idna"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "Stack IDNA2008 / UTS #46 facade over unicode-protocol (does not replace Ultralisp cl-idna)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ("unicode-protocol" (:version "unicode-backend-cl-unicode" "0.4.0"))
+  :depends-on ((:version "unicode-protocol" "0.2.0")
+               ;; The best Unicode backend for this Lisp: ICU where cl-stack-icu has
+               ;; natives (cl-stack#932).
+               (:version "cl-stack-unicode" "0.1.0"))
 
   :serial t
   :pathname "src"
