@@ -53,9 +53,7 @@ Restart CONTINUE ignores it and returns NIL."
     (unicode-protocol:unicode-idna-error () :disallowed)))
 
 (defun %nfc (code-points)
-  ;; The empty case is skipped: the cl-unicode backend fails on (normalize "").
-  (and code-points
-       (%code-points (unicode-protocol:normalize (%string code-points) :form :nfc))))
+  (%code-points (unicode-protocol:normalize (%string code-points) :form :nfc)))
 
 (defun %split-labels (code-points)
   (loop with label = '()
@@ -85,18 +83,30 @@ Restart CONTINUE ignores it and returns NIL."
       (<= #x30 code-point #x39)
       (= code-point +hyphen+)))
 
+(defun %after-virama-p (reversed-before)
+  (and reversed-before
+       (eql (unicode-protocol:combining-class (first reversed-before))
+            +virama-combining-class+)))
+
+(defun %joins-p (code-points types)
+  "Whether the first of CODE-POINTS that is not transparent has a Joining_Type of TYPES."
+  (loop for cp in code-points
+        for type = (unicode-protocol:joining-type cp)
+        unless (eq type :t)
+          return (member type types)))
+
 (defun %check-joiners (label)
-  "RFC 5892 appendix A.1 / A.2. Joining_Type is not in unicode-protocol yet, so a
-ZWNJ passes only after a virama."
-  (loop for previous = nil then cp
-        for cp in label
-        when (and (or (= cp +zwnj+) (= cp +zwj+))
-                  (not (and previous
-                            (eql (unicode-protocol:combining-class previous)
-                                 +virama-combining-class+))))
-          do (if (= cp +zwnj+)
-                 (%fail :c1 label "ZERO WIDTH NON-JOINER not after a virama")
-                 (%fail :c2 label "ZERO WIDTH JOINER not after a virama"))))
+  "RFC 5892 appendix A.1 / A.2: a joiner stands after a virama; a ZWNJ also between a
+letter that joins to the left and one that joins to the right."
+  (loop with before = '()
+        for (cp . after) on label
+        do (cond ((and (= cp +zwnj+)
+                       (not (%after-virama-p before))
+                       (not (and (%joins-p before '(:l :d)) (%joins-p after '(:r :d)))))
+                  (%fail :c1 label "ZERO WIDTH NON-JOINER where no letters join"))
+                 ((and (= cp +zwj+) (not (%after-virama-p before)))
+                  (%fail :c2 label "ZERO WIDTH JOINER not after a virama")))
+           (push cp before)))
 
 (defun %script-in-p (code-point scripts)
   (member (unicode-protocol:script code-point) scripts))
@@ -144,7 +154,7 @@ ZWNJ passes only after a virama."
                ((not (member last-strong '(:l :en))) :b6)))
         (t :b1)))))
 
-(defun %check-label (label &key std3 check-hyphens check-joiners check-contexto)
+(defun %check-label (label &key std3 check-hyphens check-joiners check-contexto check-idna2008)
   "UTS #46 section 4.1 validity criteria for the %LABEL LABEL (V1 - V7, CONTEXTO)."
   (let ((cps (%label-unicode label)))
     (when (and cps (not (eq (%label-kind label) :bad-ace)))
@@ -172,13 +182,15 @@ ZWNJ passes only after a virama."
                                 cps)))
           (when bad
             (%fail :v6 cps "code point U+~4,'0X is not valid" bad))))
-      (when check-joiners
+      (when check-idna2008
+        (%check-idna2008 cps))
+      (when (or check-joiners check-idna2008)
         (%check-joiners cps))
-      (when check-contexto
+      (when (or check-contexto check-idna2008)
         (%check-contexto cps)))))
 
 (defun %process (name &key transitional std3 check-hyphens check-bidi check-joiners
-                        check-contexto)
+                        check-contexto check-idna2008)
   "UTS #46 section 4 Processing of NAME: a list of %LABEL. Errors are signalled.
 STD3 is checked on the NFC labels (UTS #46 revision 33, U1), not in the mapping.
 A surrogate becomes U+FFFD after its error, so NFC and look-ups can go on."
@@ -207,7 +219,8 @@ A surrogate becomes U+FFFD after its error, so NFC and look-ups can go on."
       (%check-label label :std3 std3
                           :check-hyphens check-hyphens
                           :check-joiners check-joiners
-                          :check-contexto check-contexto))
+                          :check-contexto check-contexto
+                          :check-idna2008 check-idna2008))
     (when (and check-bidi (some (lambda (label) (%rtl-label-p (%label-unicode label))) labels))
       (dolist (label labels)
         (let* ((cps (%label-unicode label))
@@ -239,9 +252,12 @@ A surrogate becomes U+FFFD after its error, so NFC and look-ups can go on."
                           (check-bidi-p t)
                           (check-joiners-p t)
                           check-contexto-p
+                          check-idna2008-p
                           (verify-dns-length-p t))
   "UTS #46 ToASCII of STRING (ICU nameToASCII). A-labels are decoded and checked.
 CHECK-CONTEXTO-P adds the RFC 5892 CONTEXTO rules (ICU CHECK_CONTEXTO).
+CHECK-IDNA2008-P refuses, after the UTS #46 mapping, every code point that RFC 5892
+disallows (IDNA2008-CATEGORY), with its CONTEXTJ and CONTEXTO rules.
 Errors signal IDNA-ERROR with restarts CONTINUE and USE-VALUE."
   (restart-case
       (let ((labels (mapcar (lambda (label)
@@ -255,7 +271,8 @@ Errors signal IDNA-ERROR with restarts CONTINUE and USE-VALUE."
                                       :check-hyphens check-hyphens-p
                                       :check-bidi check-bidi-p
                                       :check-joiners check-joiners-p
-                                      :check-contexto check-contexto-p))))
+                                      :check-contexto check-contexto-p
+                                      :check-idna2008 check-idna2008-p))))
         (when verify-dns-length-p
           (%verify-dns-length labels))
         (format nil "~{~a~^.~}" labels))
@@ -269,7 +286,8 @@ Errors signal IDNA-ERROR with restarts CONTINUE and USE-VALUE."
                             (check-hyphens-p t)
                             (check-bidi-p t)
                             (check-joiners-p t)
-                            check-contexto-p)
+                            check-contexto-p
+                            check-idna2008-p)
   "UTS #46 ToUnicode of STRING (ICU nameToUnicode). An empty label other than a
 trailing root label is an error (:x4-2), as in ICU.
 Errors signal IDNA-ERROR with restarts CONTINUE and USE-VALUE."
@@ -281,7 +299,8 @@ Errors signal IDNA-ERROR with restarts CONTINUE and USE-VALUE."
                                       :check-hyphens check-hyphens-p
                                       :check-bidi check-bidi-p
                                       :check-joiners check-joiners-p
-                                      :check-contexto check-contexto-p))))
+                                      :check-contexto check-contexto-p
+                                      :check-idna2008 check-idna2008-p))))
         (loop for (label . rest) on labels
               when (and (string= label "") (or rest (null (rest labels))))
                 do (%fail :x4-2 nil "empty label"))

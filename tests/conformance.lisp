@@ -110,15 +110,8 @@ Rows the Lisp cannot hold (surrogates on CCL) are left out."
   (let ((misses (remove-if (lambda (row) (%agrees-p (second row) (third row))) rows)))
     (values (- (length rows) (length misses)) (length rows) misses)))
 
-;;; Known gaps, the only allowed misses:
-;;; - unicode-protocol has no Joining_Type yet, so a ZWNJ that is not after a
-;;;   virama is always rejected (RFC 5892 A.1 regexp branch).
-;;; - A trailing root label: IdnaTestV2 18.0.0 reports A4_2 in ToASCII, ICU
-;;;   accepts it, and so does cl-stack-idna.
-
-(defun %joining-type-miss-p (row)
-  "ROW was rejected for one thing only: a ZWNJ outside a virama context (C1)."
-  (equal (second row) '(:error (:c1))))
+;;; The only allowed miss: a trailing root label. IdnaTestV2 18.0.0 reports A4_2 in
+;;; ToASCII, ICU accepts it, and so does cl-stack-idna.
 
 (defun %root-label-miss-p (row)
   "ROW is a name ending in a root label that IdnaTestV2 refuses with A4_2 in
@@ -132,17 +125,14 @@ ToASCII and ICU accepts (cl-stack-idna follows ICU here)."
 
 (defun %check-rows (name rows)
   (multiple-value-bind (agree total misses) (%tally rows)
-    (let* ((root (count-if #'%root-label-miss-p misses))
-           (joining (count-if #'%joining-type-miss-p misses))
-           (other (remove-if (lambda (row) (or (%joining-type-miss-p row) (%root-label-miss-p row)))
-                             misses)))
-      (format t "~&~a: ~d of ~d agree (~d misses are the Joining_Type gap, ~d the root label)~%"
-              name agree total joining root)
+    (let ((other (remove-if #'%root-label-miss-p misses)))
+      (format t "~&~a: ~d of ~d agree (~d misses are the root label)~%"
+              name agree total (- (length misses) (length other)))
       (loop for (input got want) in other
             repeat 10
             do (format t "~&  miss ~s: got ~s want ~s~%" input got want))
       (ok (null other)
-          (format nil "~a: every miss is a known gap" name)))))
+          (format nil "~a: every miss is the known one" name)))))
 
 (deftest idna-test-v2-conformance
   (let ((cases (%idna-test-v2-cases)))
@@ -170,3 +160,25 @@ ToASCII and ICU accepts (cl-stack-idna follows ICU here)."
     (%check-rows "ICU4J toAsciiN+CONTEXTO"
                  (loop for (in nil nil nil ao) in cases
                        collect (list in (%run #'to-ascii in :check-contexto-p t) ao)))))
+
+;;; Idna2008.txt 18.0.0 (unicode.org): the RFC 5892 derived property of every code point.
+(defun %idna2008-table ()
+  "The category keyword of every code point, by Idna2008.txt."
+  (let ((table (make-array #x110000 :initial-element :unassigned)))
+    (dolist (line (%data-lines "Idna2008-18.0.0.txt") table)
+      (destructuring-bind (range category) (mapcar #'%trim (%split (subseq line 0 (position #\# line)) #\;))
+        (let* ((dots (search ".." range))
+               (start (parse-integer range :end dots :radix 16))
+               (end (if dots (parse-integer range :start (+ dots 2) :radix 16) start)))
+          (fill table (intern category :keyword) :start start :end (1+ end)))))))
+
+(deftest idna2008-category-conformance
+  (let ((misses (loop for want across (%idna2008-table)
+                      for code-point from 0
+                      for got = (idna2008-category code-point)
+                      unless (eq got want)
+                        collect (list code-point got want))))
+    (loop for (code-point got want) in misses
+          repeat 10
+          do (format t "~&  miss U+~4,'0X: got ~s want ~s~%" code-point got want))
+    (ok (null misses) (format nil "~d of 1114112 code points differ" (length misses)))))
