@@ -46,6 +46,56 @@
         (ok (equal (funcall thunk) expected) input)
         (ok (eq (%code-of thunk) expected) input))))
 
+;;; #7: RFC 5892 on top of UTS #46. (input UTS-46-result strict-result)
+(deftest-parametrize idna2008-strict
+    ((input default strict)
+     ("실〮례.테스트" "xn--07jt112bpxg.xn--9t4b11yi5a" :idna2008)
+     ("xn--07jt112bpxg.xn--9t4b11yi5a" "xn--07jt112bpxg.xn--9t4b11yi5a" :idna2008)
+     ("ـߺ" "xn--chb89f" :idna2008)
+     ("〱〲〳〴〵〮〯〻" "xn--07jceefgh4c" :idna2008)
+     ("☃.net" "xn--n3h.net" :idna2008)
+     ;; what RFC 5892 allows
+     ("example.com." "example.com." "example.com.")
+     ("straße.de" "xn--strae-oqa.de" "xn--strae-oqa.de")
+     ("실례.테스트" "xn--9n2bp8q.xn--9t4b11yi5a" "xn--9n2bp8q.xn--9t4b11yi5a")
+     ;; UTS #46 maps first: the result is judged
+     ("BÜCHER.de" "xn--bcher-kva.de" "xn--bcher-kva.de")
+     ;; the CONTEXTO rules belong to it
+     ("a·l" "xn--al-0ea" :contexto)
+     ("l·l" "xn--ll-0ea" "xn--ll-0ea"))
+  (ok (equal default (to-ascii input)))
+  (let ((thunk (lambda () (to-ascii input :check-idna2008-p t))))
+    (if (stringp strict)
+        (ok (equal strict (funcall thunk)))
+        (ok (eq strict (%code-of thunk))))))
+
+(deftest idna2008-strict-to-unicode
+  (ok (equal "☃.net" (to-unicode "xn--n3h.net")))
+  (ok (eq :idna2008 (%code-of (lambda () (to-unicode "xn--n3h.net" :check-idna2008-p t)))))
+  (ok (eq :c2 (%code-of (lambda ()
+                          (to-ascii (format nil "क~aष" (code-char #x200D))
+                                    :check-idna2008-p t :check-joiners-p nil))))
+      "the CONTEXTJ rules belong to it"))
+
+;;; unicode-protocol#9: ZERO WIDTH NON-JOINER between joining letters (RFC 5892 A.1)
+(deftest-parametrize zwnj-by-joining-type
+    ((code-points expected)
+     ;; heh (dual), ZWNJ, alef (right)
+     ('(#x646 #x627 #x645 #x647 #x200C #x627 #x6CC) "xn--mgba3gch31f060k")
+     ;; transparent marks on both sides are passed over
+     ('(#x628 #x64B #x200C #x64B #x627) :ok)
+     ;; alef does not join to the left
+     ('(#x627 #x200C #x628) :c1)
+     ;; nothing after it, nothing before it
+     ('(#x628 #x200C) :c1)
+     ('(#x200C #x628) :c1)
+     ('(#x61 #x200C #x62) :c1))
+  (let ((thunk (lambda () (to-ascii (map 'string #'code-char code-points)))))
+    (case expected
+      (:ok (ok (stringp (funcall thunk))))
+      (:c1 (ok (eq :c1 (%code-of thunk))))
+      (t (ok (equal expected (funcall thunk)))))))
+
 ;;; #10: UseSTD3ASCIIRules is a validity check on the NFC label (UTS #46 rev 33,
 ;;; status U1), whatever the backend's mapping does with :std3.
 (deftest-parametrize std3-ascii-rules
