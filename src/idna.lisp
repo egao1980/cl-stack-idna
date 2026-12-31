@@ -46,14 +46,14 @@ Restart CONTINUE ignores it and returns NIL."
 
 (defun %map-code-point (code-point transitional std3)
   "UTS #46 mapping of CODE-POINT: a list of code points, or :DISALLOWED."
-  (handler-case
-      (%code-points (unicode-protocol:idna-map (%string (list code-point))
-                                               :transitional transitional
-                                               :std3 std3))
-    (unicode-protocol:unicode-idna-error () :disallowed)))
-
-(defun %nfc (code-points)
-  (%code-points (unicode-protocol:normalize (%string code-points) :form :nfc)))
+  (if (and (< code-point 128) (not std3))
+      ;; ASCII maps to its lower case: a plain ASCII name needs no backend (#16).
+      (list (if (<= #x41 code-point #x5A) (+ code-point 32) code-point))
+      (handler-case
+          (%code-points (unicode-protocol:idna-map (%string (list code-point))
+                                                   :transitional transitional
+                                                   :std3 std3))
+        (unicode-protocol:unicode-idna-error () :disallowed))))
 
 (defun %split-labels (code-points)
   (loop with label = '()
@@ -75,6 +75,11 @@ Restart CONTINUE ignores it and returns NIL."
 
 (defun %ascii-p (code-points)
   (every (lambda (cp) (< cp 128)) code-points))
+
+(defun %nfc (code-points)
+  (if (%ascii-p code-points)
+      code-points
+      (%code-points (unicode-protocol:normalize (%string code-points) :form :nfc))))
 
 (defun %std3-ascii-p (code-point)
   "UseSTD3ASCIIRules: ASCII must be a-z, 0-9 or hyphen; other code points pass."
@@ -137,7 +142,10 @@ letter that joins to the left and one that joins to the right."
   (mapcar #'unicode-protocol:bidi-class label))
 
 (defun %rtl-label-p (label)
-  (some (lambda (class) (member class '(:r :al :an))) (%bidi-classes label)))
+  (some (lambda (cp)
+          (and (>= cp 128)
+               (member (unicode-protocol:bidi-class cp) '(:r :al :an))))
+        label))
 
 (defun %bidi-rule-violation (label)
   "First RFC 5893 section 2 rule LABEL breaks, as :b1 - :b6, or NIL."
@@ -173,7 +181,8 @@ letter that joins to the left and one that joins to the right."
         (let ((bad (find-if-not #'%std3-ascii-p cps)))
           (when bad
             (%fail :u1 cps "U+~4,'0X is not allowed by STD3 rules" bad))))
-      (when (member (unicode-protocol:general-category (first cps)) '(:mn :mc :me))
+      (when (and (>= (first cps) 128)
+                 (member (unicode-protocol:general-category (first cps)) '(:mn :mc :me)))
         (%fail :v5 cps "label begins with a combining mark"))
       ;; Mapping already rejected disallowed code points of plain labels; decoded
       ;; A-labels are checked here, always with Nontransitional Processing.

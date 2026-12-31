@@ -1,0 +1,44 @@
+;;; cl-repo.lock -- auto-generated, do not edit
+((:system "alexandria" :version "1.0.1" :index-digest
+  "sha256:d494ab8de2265f0ddd53b8a364fdfa9cfabce955e59c050a1f1df87ba907261b"
+  :registry "https://ghcr.io")
+ (:system "asdf-native" :version "0.3.4" :index-digest
+  "sha256:1b3d38cba09e2a22b922d0610fc47fad4bd3999c79be25cf550b7f93d48fb596"
+  :registry "https://ghcr.io")
+ (:system "babel" :version "0.5.0" :index-digest
+  "sha256:e163898ebbfdf2a26b9ce63823e0c4312e122ff4ed6e202150760e0ce9534150"
+  :registry "https://ghcr.io")
+ (:system "cffi" :version "0.24.1.99.1" :index-digest
+  "sha256:6d09964a586dcb6d310d42417298ad6cb635323e2060132772977eb5b0729e0a"
+  :registry "https://ghcr.io")
+ (:system "cffi-grovel" :version "0.24.1.99.1" :index-digest
+  "sha256:783f46c82149c5b4867c8642806aeee90de4a654b3c38c57d33daa1f49ce8f44"
+  :registry "https://ghcr.io")
+ (:system "cl-stack-icu" :version "79.1.5" :index-digest
+  "sha256:a2957d8bf8525e2f84bc142ba265772ba9b0632d5aea309a2919d8e24f51fdca"
+  :registry "https://ghcr.io")
+ (:system "cl-stack-unicode" :version "0.1.3" :index-digest
+  "sha256:ee630b961624553f35e1a74e1087680ffe72b512059b9997a50426e2438379e6"
+  :registry "https://ghcr.io")
+ (:system "rove" :version "0.16.4" :index-digest
+  "sha256:b935033dd2b25aac3f15dc158116f8581ba39e491411486e42eeeb2f8df13830"
+  :registry "https://ghcr.io")
+ (:system "rove-fixtures" :version "0.1.2" :index-digest
+  "sha256:a50c5a3b32c6431a11226528183e546b91f487cfe37f362dd0bf4ec8fa2114d4"
+  :registry "https://ghcr.io")
+ (:system "trivial-features" :version "1.0.2" :index-digest
+  "sha256:433c8dcbd97c2124d8892a31add7e5bcffdc0bfa5ede0790585903133beaafe8"
+  :registry "https://ghcr.io")
+ (:system "trivial-garbage" :version "0.21.2" :index-digest
+  "sha256:2102aeefb7576aa2c30db2cacc83509cde10782ca7ff7aafad214d3d4b8b487a"
+  :registry "https://ghcr.io")
+ (:system "unicode-backend-icu" :version "0.3.0" :index-digest
+  "sha256:b8fc5e284d504f353c2638bd610883c4e19c98b7ad68d4a7c6f0b7579000edc6"
+  :registry "https://ghcr.io")
+ (:system "unicode-protocol" :version "0.3.0" :index-digest
+  "sha256:fbd23f65fc3a08d27a4af141abee48f29b8cb1ec875f38afe09c95a251033a49"
+  :registry "https://ghcr.io"))
+;;; the project files this lock was resolved from
+(:inputs
+ (("cl-stack-idna.asd"
+   "sha256:d07ba9cb749fce546b75f1f6678dafe5c0f2ea3d3111dc2f2e19030ba1f480d2")))
